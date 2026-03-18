@@ -97,6 +97,7 @@ video-storyteller/
 ├── main.py                  # Pipeline entry point
 ├── .env                     # Environment variables (not committed)
 ├── .env.example             # Environment variable template
+├── .gitignore
 ├── requirements.txt         # Python dependencies
 └── README.md
 ```
