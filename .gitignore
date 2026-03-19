@@ -1,0 +1,59 @@
+# -----------------------------
+# Python
+# -----------------------------
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.so
+*.egg-info/
+.eggs/
+build/
+dist/
+
+# -----------------------------
+# Virtual Environments
+# -----------------------------
+.venv/
+venv/
+env/
+ENV/
+
+# -----------------------------
+# OS / Editor Files
+# -----------------------------
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*.tmp
+*.log
+
+# -----------------------------
+# Environment & Config
+# -----------------------------
+.env
+.env.local
+.env.*.local
+config/settings.yaml
+
+# -----------------------------
+# Data & Assets
+# -----------------------------
+data/input/*
+data/processed/*
+data/output/*
+assets/images/*
+assets/audio/*
+assets/music/*
+
+# Keep README and example env
+!.env.example
+!README.md
+
+# -----------------------------
+# Gemini CLI / Cache
+# -----------------------------
+.gemini/
+.gemini_cache/
+.gemini_logs/

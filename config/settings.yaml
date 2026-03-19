@@ -1,0 +1,251 @@
+# ============================================================
+#  Video Storyteller — Main Configuration File
+#  All runtime settings are defined here.
+#  Sensitive values (API keys) must live in .env, not here.
+# ============================================================
+
+
+# ------------------------------------------------------------
+# 🔑 API Providers
+# ------------------------------------------------------------
+api:
+  gemini:
+    model: ${GEMINI_MODEL}               # gemini-1.5-pro
+    flash_model: ${GEMINI_FLASH_MODEL}   # gemini-1.5-flash
+    temperature: 0.7
+    max_output_tokens: 2048
+    timeout_seconds: 60
+
+  image_provider: stability              # Options: imagen | stability | replicate
+  tts_provider: elevenlabs               # Options: google | elevenlabs | openai
+  music_provider: replicate              # Options: replicate | elevenlabs
+
+
+# ------------------------------------------------------------
+# 📥 Ingestion
+# ------------------------------------------------------------
+ingestion:
+  supported_formats:
+    - .txt
+    - .pdf
+    - .epub
+  max_file_size_mb: 10
+  encoding: utf-8
+  gutenberg_base_url: https://www.gutenberg.org/files/
+
+
+# ------------------------------------------------------------
+# ✍️ Summarization
+# ------------------------------------------------------------
+summarizer:
+  max_input_tokens: 8192
+  max_summary_tokens: 1024
+  language: ${DEFAULT_LANGUAGE}          # Fallback if --lang not passed at CLI
+  style: narrative                       # Options: narrative | bullet | screenplay
+  preserve_dialogue: true
+  prompt_template: |
+    You are a professional literary editor.
+    Summarize the following story into a concise, vivid narrative
+    of no more than {max_tokens} tokens.
+    Preserve key characters, emotional arcs, and pivotal scenes.
+    Story:
+    {text}
+
+
+# ------------------------------------------------------------
+# 🌍 Translation
+# ------------------------------------------------------------
+translator:
+  enabled: true
+  target_language: ${DEFAULT_LANGUAGE}
+  fallback_language: en
+  prompt_template: |
+    Translate the following text into {target_language}.
+    Maintain the original tone, style, and narrative voice.
+    Text:
+    {text}
+
+
+# ------------------------------------------------------------
+# 🎭 Orchestrator / Scene Breakdown
+# ------------------------------------------------------------
+orchestrator:
+  max_scenes: ${MAX_SCENES}             # Maximum number of scenes to generate
+  min_scenes: 3
+  scene_duration_seconds: ${SCENE_DURATION_SECONDS}
+  output_format: json                   # Storybook output format
+  prompt_template: |
+    You are a film director and screenwriter.
+    Break the following story summary into exactly {num_scenes} cinematic scenes.
+    For each scene, provide:
+    - scene_id (integer, starting at 1)
+    - title (short, evocative)
+    - narration (voiceover text, 2-3 sentences)
+    - image_prompt (detailed visual description for image generation)
+    - mood (one of: dramatic | serene | tense | joyful | melancholic | mysterious)
+    - duration_seconds (integer)
+    Respond ONLY with a valid JSON array. No markdown, no explanation.
+    Story:
+    {summary}
+
+
+# ------------------------------------------------------------
+# 🖼️ Image Generation
+# ------------------------------------------------------------
+image:
+  provider: ${IMAGE_PROVIDER:-stability}
+  output_dir: ${ASSETS_IMAGES_DIR}
+  format: png
+  width: 1920
+  height: 1080
+  steps: 40                             # Diffusion steps (quality vs speed)
+  guidance_scale: 7.5
+  style_preset: cinematic               # Options: cinematic | anime | photographic | digital-art
+  negative_prompt: >
+    blurry, low quality, distorted, watermark,
+    text, ugly, duplicate, extra limbs, bad anatomy
+
+  providers:
+    stability:
+      engine_id: stable-diffusion-xl-1024-v1-0
+      api_host: https://api.stability.ai
+
+    replicate:
+      model: stability-ai/sdxl:latest
+
+    imagen:
+      location: us-central1
+      model: imagegeneration@006
+
+
+# ------------------------------------------------------------
+# 🔊 Narration (Text-to-Speech)
+# ------------------------------------------------------------
+audio:
+  provider: ${TTS_PROVIDER:-elevenlabs}
+  output_dir: ${ASSETS_AUDIO_DIR}
+  format: mp3
+  sample_rate: 44100
+
+  providers:
+    elevenlabs:
+      voice_id: ${ELEVENLABS_VOICE_ID}
+      model_id: eleven_multilingual_v2
+      stability: 0.5
+      similarity_boost: 0.8
+      style: 0.3
+      use_speaker_boost: true
+
+    google:
+      language_code: fr-FR
+      voice_name: fr-FR-Wavenet-D
+      speaking_rate: 0.95
+      pitch: -1.0
+
+    openai:
+      model: tts-1-hd
+      voice: onyx                       # Options: alloy | echo | fable | onyx | nova | shimmer
+      speed: 1.0
+
+
+# ------------------------------------------------------------
+# 🎵 Music Generation
+# ------------------------------------------------------------
+music:
+  provider: ${MUSIC_PROVIDER:-replicate}
+  output_dir: ${ASSETS_MUSIC_DIR}
+  format: mp3
+  duration_seconds: auto               # "auto" matches total video length
+  volume_db: -18                       # Mix level relative to narration
+  fade_in_seconds: 2
+  fade_out_seconds: 3
+
+  mood_map:                            # Maps scene mood → music style prompt
+    dramatic:    "epic orchestral score, intense strings, cinematic, Hans Zimmer style"
+    serene:      "soft ambient piano, peaceful, gentle melody, minimal"
+    tense:       "suspenseful underscore, low drones, staccato strings"
+    joyful:      "uplifting acoustic guitar, bright, warm, feel-good"
+    melancholic: "sad piano, slow tempo, emotional, minor key"
+    mysterious:  "dark ambient, subtle percussion, eerie atmosphere"
+
+  providers:
+    replicate:
+      model: meta/musicgen:latest
+      normalization_strategy: peak
+
+    elevenlabs:
+      endpoint: sound-generation
+
+
+# ------------------------------------------------------------
+# 🎬 Video Assembly
+# ------------------------------------------------------------
+video:
+  output_dir: ${OUTPUT_DIR}
+  format: ${VIDEO_FORMAT}             # mp4
+  resolution: ${VIDEO_RESOLUTION}     # 1920x1080
+  fps: ${VIDEO_FPS}                   # 24
+  codec: libx264
+  audio_codec: aac
+  crf: 18                             # Quality factor: 0 (lossless) – 51 (worst). 18 = near-lossless
+  preset: slow                        # FFmpeg preset: ultrafast | fast | medium | slow | veryslow
+  ffmpeg_path: ${FFMPEG_PATH}
+
+  transitions:
+    enabled: true
+    type: fade                        # Options: fade | crossfade | slide | none
+    duration_seconds: 0.5
+
+  subtitles:
+    enabled: true
+    font: DejaVuSans
+    font_size: 32
+    color: white
+    border_color: black
+    border_width: 2
+    position: bottom                  # Options: bottom | top | center
+
+  watermark:
+    enabled: false
+    text: "Video Storyteller"
+    position: bottom-right
+    opacity: 0.4
+
+
+# ------------------------------------------------------------
+# 📁 File Paths
+# ------------------------------------------------------------
+paths:
+  input_dir: ${INPUT_DIR}
+  processed_dir: ${PROCESSED_DIR}
+  output_dir: ${OUTPUT_DIR}
+  assets:
+    images: ${ASSETS_IMAGES_DIR}
+    audio: ${ASSETS_AUDIO_DIR}
+    music: ${ASSETS_MUSIC_DIR}
+  temp_dir: /tmp/video-storyteller
+
+
+# ------------------------------------------------------------
+# ⚙️ Pipeline Settings
+# ------------------------------------------------------------
+pipeline:
+  default_language: ${DEFAULT_LANGUAGE}
+  parallel_agents: true               # Run Image, Audio, Music agents concurrently
+  max_retries: 3                      # Retry failed agent tasks
+  retry_delay_seconds: 5
+  cleanup_assets_after_render: false  # Keep intermediate files for debugging
+  log_level: ${LOG_LEVEL}            # DEBUG | INFO | WARNING | ERROR
+
+
+# ------------------------------------------------------------
+# 📝 Logging
+# ------------------------------------------------------------
+logging:
+  level: ${LOG_LEVEL}
+  format: "%(asctime)s | %(levelname)-8s | %(name)s | %(message)s"
+  date_format: "%Y-%m-%d %H:%M:%S"
+  log_to_file: true
+  log_file: logs/pipeline.log
+  max_file_size_mb: 10
+  backup_count: 5                     # Number of rotated log files to keep
