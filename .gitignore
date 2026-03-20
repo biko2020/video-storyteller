@@ -38,7 +38,7 @@ Thumbs.db
 config/settings.yaml
 
 # -----------------------------
-# Data & Assets
+# Data & Assets (Generated pipeline assets)
 # -----------------------------
 data/input/*
 data/processed/*
@@ -46,6 +46,16 @@ data/output/*
 assets/images/*
 assets/audio/*
 assets/music/*
+logs/*
+
+# Keep the folder structure in Git
+!data/input/.gitkeep
+!data/processed/.gitkeep
+!data/output/.gitkeep
+!assets/images/.gitkeep
+!assets/audio/.gitkeep
+!assets/music/.gitkeep
+!logs/.gitkeep
 
 # Keep README and example env
 !.env.example
