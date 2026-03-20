@@ -40,6 +40,10 @@ def _load_settings() -> dict[str, Any]:
             return yaml.safe_load(f) or {}
     return {}
 
+def _resolve(value: Any, fallback: str) -> str:
+    if isinstance(value, str) and not value.startswith("${"):
+        return value
+    return fallback
 
 _SETTINGS = _load_settings()
 _SUM_CFG  = _SETTINGS.get("summarizer", {})

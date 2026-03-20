@@ -42,11 +42,18 @@ def _load_settings() -> dict[str, Any]:
     return {}
 
 
+def _resolve(value: Any, fallback: str) -> str:
+    """Return value as-is unless it is a ${...} placeholder, in which case use fallback."""
+    if isinstance(value, str) and not value.startswith("${"):
+        return value
+    return fallback
+
+
 _SETTINGS  = _load_settings()
 _TRANS_CFG = _SETTINGS.get("translator", {})
 
-DEFAULT_TARGET_LANGUAGE   = _TRANS_CFG.get("target_language", "fr")
-DEFAULT_FALLBACK_LANGUAGE = _TRANS_CFG.get("fallback_language", "en")
+DEFAULT_TARGET_LANGUAGE   = _resolve(_TRANS_CFG.get("target_language"),  "fr")
+DEFAULT_FALLBACK_LANGUAGE = _resolve(_TRANS_CFG.get("fallback_language"), "en")
 
 # Rough characters-per-token estimate for chunking heuristic
 _CHARS_PER_TOKEN = 4

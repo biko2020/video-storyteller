@@ -336,11 +336,12 @@ class TestFullPipelineRun:
         mock_music_agent.generate_for_storybook.assert_called_once()
         mock_assembly_agent.assemble.assert_called_once()
 
+
     def test_output_path_passed_to_assembly(self, orchestrator, mock_assembly_agent, tmp_path):
         out = tmp_path / "my_video.mp4"
         orchestrator.run(summary=SUMMARY_TEXT, language="fr", output_path=out)
-        call_kwargs = mock_assembly_agent.assemble.call_args
-        assert str(out) in str(call_kwargs)
+        _, kwargs = mock_assembly_agent.assemble.call_args
+        assert kwargs.get("output_path") == out
 
     def test_empty_summary_raises(self, orchestrator, tmp_path):
         with pytest.raises(ValueError, match="summary"):

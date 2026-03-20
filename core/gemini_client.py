@@ -24,7 +24,8 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
-import google.generativeai as genai
+from google import genai
+from google.genai import types
 from google.api_core.exceptions import (
     GoogleAPICallError,
     ResourceExhausted,
@@ -94,22 +95,15 @@ class GeminiClient:
                 "or pass it explicitly to GeminiClient()."
             )
 
-        genai.configure(api_key=resolved_key)
-
-        self.model_name  = model.value if isinstance(model, GeminiModel) else model
-        self.temperature = temperature
-        self.max_tokens  = max_tokens
-        self.max_retries = max_retries
-        self.retry_delay = retry_delay
-
-        self._generation_config = genai.types.GenerationConfig(
+        self._sdk            = genai.Client(api_key=resolved_key)
+        self.model_name      = model.value if isinstance(model, GeminiModel) else model
+        self.temperature     = temperature
+        self.max_tokens      = max_tokens
+        self.max_retries     = max_retries
+        self.retry_delay     = retry_delay
+        self._generate_config = types.GenerateContentConfig(
             temperature=self.temperature,
             max_output_tokens=self.max_tokens,
-        )
-
-        self._model = genai.GenerativeModel(
-            model_name=self.model_name,
-            generation_config=self._generation_config,
         )
 
         logger.info("GeminiClient initialised — model: %s", self.model_name)
@@ -211,27 +205,22 @@ class GeminiClient:
         resolved_mime = mime_type or self._infer_mime_type(file_path)
 
         logger.debug("Uploading file: %s (%s)", file_path.name, resolved_mime)
-        uploaded = genai.upload_file(str(file_path), mime_type=resolved_mime)
-
+        uploaded = self._sdk.files.upload(
+            path=str(file_path),
+            config=types.UploadFileConfig(mime_type=resolved_mime),
+        )
         config   = self._build_config(temperature, max_tokens)
         contents = [uploaded, prompt]
         response = self._call_with_retry(contents, config)
         return self._extract_text(response)
 
     def count_tokens(self, prompt: str) -> int:
-        """
-        Return the token count for a given prompt string.
-
-        Parameters
-        ----------
-        prompt : The text whose tokens you want to count.
-
-        Returns
-        -------
-        int : Number of tokens.
-        """
-        result = self._model.count_tokens(prompt)
-        return result.total_tokens
+        """Return the token count for a given prompt string."""
+        response = self._sdk.models.count_tokens(
+            model=self.model_name,
+            contents=prompt,
+        )
+        return response.total_tokens
 
     def start_chat(
         self,
@@ -258,18 +247,8 @@ class GeminiClient:
         )
 
     def switch_model(self, model: GeminiModel) -> None:
-        """
-        Hot-swap the underlying Gemini model without creating a new client.
-
-        Parameters
-        ----------
-        model : GeminiModel.PRO or GeminiModel.FLASH.
-        """
+        """Hot-swap the underlying Gemini model."""
         self.model_name = model.value
-        self._model = genai.GenerativeModel(
-            model_name=self.model_name,
-            generation_config=self._generation_config,
-        )
         logger.info("GeminiClient switched to model: %s", self.model_name)
 
     # ─────────────────────────────────────────
@@ -279,15 +258,19 @@ class GeminiClient:
     def _call_with_retry(
         self,
         contents: Any,
-        config:   genai.types.GenerationConfig,
-    ) -> genai.types.GenerateContentResponse:
+        config:   types.GenerateContentConfig,
+    ) -> types.GenerateContentResponse:
         """Execute a generation call with exponential back-off retry logic."""
         last_exc: Exception | None = None
 
         for attempt in range(1, self.max_retries + 1):
             try:
                 logger.debug("Gemini request — attempt %d/%d", attempt, self.max_retries)
-                return self._model.generate_content(contents, generation_config=config)
+                return self._sdk.models.generate_content(
+                    model=self.model_name,
+                    contents=contents,
+                    config=config,
+                )
 
             except ResourceExhausted as exc:
                 wait = self.retry_delay * (2 ** (attempt - 1))
@@ -321,17 +304,17 @@ class GeminiClient:
         self,
         temperature: float | None,
         max_tokens:  int   | None,
-    ) -> genai.types.GenerationConfig:
-        """Return a GenerationConfig, optionally overriding client-level defaults."""
+    ) -> types.GenerateContentConfig:
+        """Return a config, optionally overriding client-level defaults."""
         if temperature is None and max_tokens is None:
-            return self._generation_config
-        return genai.types.GenerationConfig(
+            return self._generate_config
+        return types.GenerateContentConfig(
             temperature=temperature if temperature is not None else self.temperature,
             max_output_tokens=max_tokens if max_tokens is not None else self.max_tokens,
         )
 
     @staticmethod
-    def _extract_text(response: genai.types.GenerateContentResponse) -> str:
+    def _extract_text(response: types.GenerateContentResponse) -> str:
         """Safely extract the text from a Gemini response object."""
         try:
             return response.text.strip()
@@ -424,7 +407,7 @@ class GeminiChat:
         contents.append({"role": "user", "parts": [message]})
 
         response = self._client._call_with_retry(
-            contents, self._client._generation_config
+            contents, self._client._generate_config
         )
         reply = self._client._extract_text(response)
 

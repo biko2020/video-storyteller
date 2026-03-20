@@ -73,20 +73,20 @@ def sample_scenes() -> list[dict]:
 
 class TestImageAgent:
     """Tests for agents/image_agent.py"""
-
     @pytest.fixture
     def mock_image_agent(self):
         with patch("agents.image_agent.ImageAgent._load_settings", return_value={}):
             from agents.image_agent import ImageAgent
             agent = ImageAgent.__new__(ImageAgent)
-            agent.output_dir     = Path("assets/images")
-            agent.provider       = "stability"
-            agent.width          = 1920
-            agent.height         = 1080
-            agent.style_preset   = "cinematic"
+            agent.output_dir      = Path("assets/images")
+            agent.provider        = "stability"
+            agent.width           = 1920
+            agent.height          = 1080
+            agent.format          = "png"
+            agent.style_preset    = "cinematic"
             agent.negative_prompt = "blurry, low quality"
-            agent._client        = MagicMock()
-            return agent
+            agent._client         = MagicMock()
+            return agent        
 
     def test_generate_returns_path(self, mock_image_agent, sample_scene, tmp_path):
         mock_image_agent.output_dir = tmp_path

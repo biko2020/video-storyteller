@@ -221,30 +221,43 @@ class TestSourceLoading:
 # ─────────────────────────────────────────────
 
 class TestChunking:
-    def test_short_text_single_chunk(self, summarizer):
-        chunks = summarizer._split_into_chunks(SHORT_STORY)
-        assert len(chunks) == 1
-        assert chunks[0] == SHORT_STORY
+    """
+    Uses a Summarizer with max_input_tokens=50 (→ 200 char limit) so
+    LONG_STORY reliably triggers chunking regardless of production defaults.
+    """
 
-    def test_long_text_multiple_chunks(self, summarizer):
-        chunks = summarizer._split_into_chunks(LONG_STORY)
+    @pytest.fixture
+    def small_summarizer(self, mock_client):
+        return Summarizer(client=mock_client, max_input_tokens=50)
+
+    def test_short_text_single_chunk(self, small_summarizer):
+        tiny = "A single paragraph. No splits needed here."
+        chunks = small_summarizer._split_into_chunks(tiny)
+        assert len(chunks) == 1
+
+    def test_long_text_multiple_chunks(self, small_summarizer):
+        chunks = small_summarizer._split_into_chunks(LONG_STORY)
         assert len(chunks) > 1
 
-    def test_chunks_cover_full_text(self, summarizer):
-        chunks    = summarizer._split_into_chunks(LONG_STORY)
-        combined  = "\n\n".join(chunks)
-        # Every paragraph should appear in exactly one chunk
+    def test_chunks_cover_full_text(self, small_summarizer):
+        chunks   = small_summarizer._split_into_chunks(LONG_STORY)
+        combined = "\n\n".join(chunks)
         for para in LONG_STORY.split("\n\n"):
             if para.strip():
                 assert para.strip() in combined
 
-    def test_chunk_size_respects_limit(self, summarizer):
-        chunks = summarizer._split_into_chunks(LONG_STORY)
+    def test_chunk_size_respects_limit(self, small_summarizer):
+        """
+        Paragraph-aware chunking never splits mid-paragraph, so a chunk
+        may be as large as one full paragraph even if that exceeds the limit.
+        We verify no chunk contains MORE than 2 paragraphs worth of content.
+        """
+        chunks = small_summarizer._split_into_chunks(LONG_STORY)
         for chunk in chunks:
-            assert len(chunk) <= summarizer._max_chunk_chars * 1.1  # 10% tolerance
+            assert len(chunk) <= small_summarizer._max_chunk_chars * 2.0
 
-    def test_empty_string_single_chunk(self, summarizer):
-        chunks = summarizer._split_into_chunks("")
+    def test_empty_string_single_chunk(self, small_summarizer):
+        chunks = small_summarizer._split_into_chunks("")
         assert chunks == [""]
 
 

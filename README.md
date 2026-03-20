@@ -77,6 +77,7 @@ video-storyteller/
 │   └── assembly_agent.py    # Final video assembly (FFmpeg / MoviePy)
 │
 ├── core/                    # Shared utility functions
+│   ├── __init__.py
 │   ├── gemini_client.py     # Gemini CLI/API wrapper
 │   ├── summarizer.py        # Story summarization logic
 │   └── translator.py        # Translation logic
@@ -99,7 +100,14 @@ video-storyteller/
 ├── .env.example             # Environment variable template
 ├── .gitignore
 ├── requirements.txt         # Python dependencies
-└── README.md
+├── conftest.py
+├── README.md 
+└── tests/
+    ├── __init__.py
+    ├── test_agents.py
+    ├── test_orchestrator.py 
+    ├── test_summarizer.py
+    └── test_translator.py
 ```
 
 ---
@@ -120,12 +128,24 @@ git clone https://github.com/biko2020/video-storyteller.git
 cd video-storyteller
 ```
 
-**2. Install Python dependencies**
+**2. Create a Virtual Environment**
+```bash
+# From the project root
+python -m venv .venv
+
+# Activate the environment
+# On Windows (PowerShell):
+.venv\Scripts\activate
+# On macOS/Linux:
+source .venv/bin/activate
+```
+
+**3. Install Python dependencies**
 ```bash
 pip install -r requirements.txt
 ```
 
-**3. Configure environment variables**
+**4. Configure environment variables**
 ```bash
 cp .env.example .env
 ```
