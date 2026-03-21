@@ -172,9 +172,10 @@ class Orchestrator:
                 )
             except Exception as exc:
                 logger.warning("Storybook attempt %d/%d failed: %s", attempt, self.max_retries, exc)
-                logger.exception("Full traceback:") 
                 last_exc = exc
-                time.sleep(2 ** (attempt - 1))
+                wait = 30 * attempt   # 30s, 60s, 90s — respect free tier limits
+                logger.info("Waiting %ds before next attempt…", wait)
+                time.sleep(wait)
 
         raise RuntimeError(
             f"Storybook generation failed after {self.max_retries} attempts."
@@ -307,16 +308,25 @@ Story Summary:
 
 
     @staticmethod
-    def _extract_json_array(text: str) -> str:
+    def _extract_json_array(text: str) -> list:
         """
-        Extract the first JSON array found in a text response.
-        Handles cases where the model wraps output in markdown or adds preamble.
+        Extract and parse the first JSON array from a raw text response.
+        Handles markdown fences, trailing commas, and preamble text.
         """
-        import re
+        import json, re
+
         # Strip markdown fences
-        text = re.sub(r"```(?:json)?", "", text).strip()
-        # Find the first [ ... ] block
-        match = re.search(r"\[.*\]", text, re.DOTALL)
-        if match:
-            return match.group(0)
-        raise ValueError("No JSON array found in model response.")
+        text = re.sub(r"```(?:json)?", "", text).strip().rstrip("`").strip()
+
+        # Find outermost [ ... ] block
+        start = text.find("[")
+        end   = text.rfind("]")
+        if start == -1 or end == -1:
+            raise ValueError("No JSON array found in model response.")
+
+        json_str = text[start:end + 1]
+
+        # Fix common Gemini issue: trailing commas before ] or }
+        json_str = re.sub(r",\s*([}\]])", r"\1", json_str)
+
+        return json.loads(json_str)

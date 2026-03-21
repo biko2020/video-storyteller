@@ -26,11 +26,8 @@ from typing import Any
 
 from google import genai
 from google.genai import types
-from google.api_core.exceptions import (
-    GoogleAPICallError,
-    ResourceExhausted,
-    ServiceUnavailable,
-)
+from google.api_core.exceptions import GoogleAPICallError
+from google.genai.errors import ClientError
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -271,23 +268,27 @@ class GeminiClient:
                     contents=contents,
                     config=config,
                 )
-
-            except ResourceExhausted as exc:
-                wait = self.retry_delay * (2 ** (attempt - 1))
-                logger.warning("Rate limited (429). Retrying in %.1fs…", wait)
-                time.sleep(wait)
-                last_exc = exc
-
-            except ServiceUnavailable as exc:
-                wait = self.retry_delay * (2 ** (attempt - 1))
-                logger.warning("Service unavailable (503). Retrying in %.1fs…", wait)
-                time.sleep(wait)
-                last_exc = exc
+            except ClientError as exc:
+                status = getattr(exc, "status_code", 0)
+                if status == 429:
+                    wait = self._extract_retry_delay(exc) or self.retry_delay * (2 ** (attempt - 1))
+                    logger.warning("Rate limited (429). Waiting %.1fs before retry…", wait)
+                    time.sleep(wait)
+                    last_exc = exc
+                elif status == 503:
+                    wait = self.retry_delay * (2 ** (attempt - 1))
+                    logger.warning("Service unavailable (503). Retrying in %.1fs…", wait)
+                    time.sleep(wait)
+                    last_exc = exc
+                else:
+                    logger.error("Gemini ClientError %s on attempt %d: %s", status, attempt, exc)
+                    last_exc = exc
+                    break
 
             except GoogleAPICallError as exc:
                 logger.error("Gemini API error on attempt %d: %s", attempt, exc)
                 last_exc = exc
-                break  # Non-retryable error
+                break 
 
         raise RuntimeError(
             f"Gemini call failed after {self.max_retries} attempts."
@@ -299,6 +300,18 @@ class GeminiClient:
         if system_prompt:
             return f"{system_prompt.strip()}\n\n{prompt.strip()}"
         return prompt.strip()
+
+    @staticmethod
+    def _extract_retry_delay(exc: Exception) -> float | None:
+        """Parse retryDelay seconds from a 429 error message and add a 2s buffer."""
+        import re
+        try:
+            match = re.search(r"retryDelay.*?(\d+(?:\.\d+)?)s", str(exc))
+            if match:
+                return float(match.group(1)) + 2
+        except Exception:
+            pass
+        return None
 
     def _build_config(
         self,
@@ -431,6 +444,18 @@ class GeminiChat:
         """Return the number of turns in the conversation."""
         return len(self._history) // 2
 
+    @staticmethod
+    def _extract_retry_delay(exc: Exception) -> float | None:
+        """Parse retryDelay seconds from a 429 error response if available."""
+        import re
+        try:
+            msg = str(exc)
+            match = re.search(r"retryDelay.*?(\d+(?:\.\d+)?)s", msg)
+            if match:
+                return float(match.group(1)) + 2   # Add 2s buffer
+        except Exception:
+            pass
+        return None
 
 # ─────────────────────────────────────────────
 # Module-level convenience factory
