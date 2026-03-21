@@ -57,12 +57,12 @@ class Orchestrator:
         def _r(v: Any, fallback: str) -> str:
             return v if isinstance(v, str) and not v.startswith("${") else fallback
 
-        self._client       = client or get_client(model=GeminiModel.PRO)
-        self.max_scenes    = int(_r(None, str(cfg.get("max_scenes", 10))))
+        self._client       = client or get_client(model=GeminiModel.PRO)        
+        self.max_scenes    = int(_r(os.getenv("MAX_SCENES"), str(cfg.get("max_scenes", 10))))
         self.min_scenes    = int(cfg.get("min_scenes", 3))
         self.parallel      = bool(pipe_cfg.get("parallel_agents", True))
         self.max_retries   = int(pipe_cfg.get("max_retries", 3))
-        self.processed_dir = Path(_r(os.getenv("PROCESSED_DIR"), "data/processed"))
+        self.processed_dir = Path(os.getenv("PROCESSED_DIR", "data/processed"))
         self.processed_dir.mkdir(parents=True, exist_ok=True)
 
         self.image_agent    = ImageAgent()

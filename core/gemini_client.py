@@ -49,7 +49,7 @@ DEFAULT_RETRY_DELAY = float(os.getenv("RETRY_DELAY_SECONDS", 5))
 class GeminiModel(str, Enum):
     """Available Gemini model variants."""
     PRO   = "gemini-2.5-flash"
-    FLASH = "gemini-2.0-flash"
+    FLASH = "gemini-2.5-flash"
 
 
 # ─────────────────────────────────────────────
