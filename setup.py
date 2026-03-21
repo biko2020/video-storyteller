@@ -110,7 +110,7 @@ def check_env_variables() -> None:
     from dotenv import load_dotenv
     load_dotenv()
 
-    required = {"GEMINI_API_KEY": "Required for all AI operations"}
+    required = {"OPENROUTER_API_KEY": "Required for all AI operations (LLM via OpenRouter)"}
     optional = {
         "ELEVENLABS_API_KEY": "Required for ElevenLabs TTS",
         "STABILITY_API_KEY":  "Required for Stability AI image generation",

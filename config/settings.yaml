@@ -12,9 +12,9 @@ api:
   # LLM via OpenRouter — API key: OPENROUTER_API_KEY in .env
   # Full model list: https://openrouter.ai/models
   openrouter:
-    primary_model: google/gemini-2.5-flash-preview   # Summarizer, Orchestrator
-    flash_model:   google/gemini-2.0-flash-001        # Translator, mood, characters
-    backup_model:  meta-llama/llama-3.3-70b-instruct:free  # Free fallback
+    primary_model: google/gemini-2.0-flash-001
+    flash_model:   google/gemini-2.0-flash-001
+    backup_model:  meta-llama/llama-3.3-70b-instruct:free
     temperature: 0.7
     max_output_tokens: 2048
     timeout_seconds: 120

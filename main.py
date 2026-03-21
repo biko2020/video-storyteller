@@ -334,10 +334,10 @@ def main(
         raise click.BadParameter(str(exc), param_hint="'--lang'")
 
     # ── Validate API key ───────────────────────────────────
-    if not os.getenv("GEMINI_API_KEY"):
+    if not os.getenv("OPENROUTER_API_KEY"):
         raise click.ClickException(
-            "GEMINI_API_KEY is not set. Add it to your .env file or export it:\n"
-            "  export GEMINI_API_KEY='your_key_here'"
+            "OPENROUTER_API_KEY is not set. Add it to your .env file:\n"
+            "  OPENROUTER_API_KEY=sk-or-v1-your-key-here"
         )
 
     # ── Load source text ───────────────────────────────────

@@ -50,9 +50,9 @@ class GeminiModel(str, Enum):
     Available model identifiers on OpenRouter.
     Full list: https://openrouter.ai/models
     """
-    PRO   = "google/gemini-2.5-flash-preview"   # Best quality available
-    FLASH = "google/gemini-2.0-flash-001"        # Fast, for translation/mood
-
+    PRO   = "google/gemini-2.0-flash-001"   # Confirmed working on OpenRouter
+    FLASH = "google/gemini-2.0-flash-001"
+    FREE  = "meta-llama/llama-3.3-70b-instruct:free"  # Free fallback
 
 # ─────────────────────────────────────────────
 # Client
@@ -246,6 +246,11 @@ class GeminiClient:
                     last_exc = Exception(f"HTTP {response.status_code}: {response.text}")
                     continue
 
+                if not response.ok:
+                    logger.error(
+                        "OpenRouter HTTP %d — %s",
+                        response.status_code, response.text
+                    )
                 response.raise_for_status()
                 return response.json()
 
