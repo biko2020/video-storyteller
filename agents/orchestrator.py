@@ -130,7 +130,17 @@ class Orchestrator:
         """Ask Gemini to break the summary into scenes."""
         capped = min(num_scenes, self.max_scenes)
         prompt = self._build_storybook_prompt(summary, capped)
-        result = self._client.generate_json(prompt)
+
+        # First try generate_json (strict JSON mode)
+        try:
+            result = self._client.generate_json(prompt)
+        except ValueError:
+            # Fallback: get raw text and parse manually
+            logger.warning("generate_json failed, falling back to raw text parse.")
+            raw    = self._client.generate(prompt)
+            clean  = self._extract_json_array(raw)
+            import json
+            result = json.loads(clean)
 
         if not isinstance(result, list):
             raise TypeError(f"Expected a JSON array of scenes, got {type(result).__name__}.")
@@ -162,6 +172,7 @@ class Orchestrator:
                 )
             except Exception as exc:
                 logger.warning("Storybook attempt %d/%d failed: %s", attempt, self.max_retries, exc)
+                logger.exception("Full traceback:") 
                 last_exc = exc
                 time.sleep(2 ** (attempt - 1))
 
@@ -171,17 +182,19 @@ class Orchestrator:
 
     def _build_storybook_prompt(self, summary: str, num_scenes: int) -> str:
         return f"""You are a film director and screenwriter.
-Break the following story summary into exactly {num_scenes} cinematic scenes.
+        Break the following story summary into exactly {num_scenes} cinematic scenes.
 
-For each scene, provide:
-- scene_id        (integer, starting at 1)
-- title           (short, evocative string)
-- narration       (voiceover text, 2-3 sentences)
-- image_prompt    (detailed visual description for image generation)
-- mood            (one of: dramatic, serene, tense, joyful, melancholic, mysterious)
-- duration_seconds (integer, typically 5)
+        For each scene, provide:
+        - scene_id        (integer, starting at 1)
+        - title           (short, evocative string)
+        - narration       (voiceover text, 2-3 sentences)
+        - image_prompt    (detailed visual description for image generation)
+        - mood            (one of: dramatic, serene, tense, joyful, melancholic, mysterious)
+        - duration_seconds (integer, typically 5)
 
-Respond ONLY with a valid JSON array. No markdown, no explanation.
+        CRITICAL: Your entire response must be a single valid JSON array.
+        Start your response with [ and end with ].
+        No markdown code fences. No explanation text. No preamble. JSON only.
 
 Story Summary:
 {summary}"""
@@ -291,3 +304,19 @@ Story Summary:
             with p.open("r", encoding="utf-8") as f:
                 return yaml.safe_load(f) or {}
         return {}
+
+
+    @staticmethod
+    def _extract_json_array(text: str) -> str:
+        """
+        Extract the first JSON array found in a text response.
+        Handles cases where the model wraps output in markdown or adds preamble.
+        """
+        import re
+        # Strip markdown fences
+        text = re.sub(r"```(?:json)?", "", text).strip()
+        # Find the first [ ... ] block
+        match = re.search(r"\[.*\]", text, re.DOTALL)
+        if match:
+            return match.group(0)
+        raise ValueError("No JSON array found in model response.")
