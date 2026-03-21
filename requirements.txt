@@ -5,74 +5,64 @@
 
 
 # ------------------------------------------------------------
-# 🔑 Google Gemini AI (Core LLM)
+# 🔑 Google Gemini AI  (current SDK — replaces google-generativeai)
 # ------------------------------------------------------------
-google-generativeai>=0.7.0
-google-cloud-aiplatform>=1.60.0      # Vertex AI / Imagen support
+google-genai
 
 
 # ------------------------------------------------------------
 # 🖼️ Image Generation
 # ------------------------------------------------------------
-stability-sdk>=0.8.4                 # Stability AI (Stable Diffusion)
-replicate>=0.25.0                    # Replicate (SDXL / Midjourney)
-Pillow>=10.3.0                       # Image processing & format conversion
+replicate
+Pillow
 
 
 # ------------------------------------------------------------
 # 🔊 Text-to-Speech (Narration)
 # ------------------------------------------------------------
-elevenlabs>=1.2.0                    # ElevenLabs TTS (recommended)
-openai>=1.30.0                       # OpenAI TTS (tts-1 / tts-1-hd)
-google-cloud-texttospeech>=2.16.0   # Google Cloud TTS (WaveNet)
+elevenlabs
+openai
 
 
 # ------------------------------------------------------------
 # 🎬 Video & Audio Processing
 # ------------------------------------------------------------
-moviepy>=1.0.3                       # Programmatic video assembly
-ffmpeg-python>=0.2.0                 # FFmpeg Python bindings
-pydub>=0.25.1                        # Audio manipulation (fade, mix, convert)
+moviepy
+ffmpeg-python
+pydub
 
 
 # ------------------------------------------------------------
 # 📄 Document Ingestion (.pdf, .epub)
 # ------------------------------------------------------------
-pymupdf>=1.24.0                      # PDF text extraction (fitz)
-ebooklib>=0.18                       # EPUB parsing
-beautifulsoup4>=4.12.0               # HTML parsing (used by ebooklib)
-lxml>=5.2.0                          # Fast XML/HTML parser (bs4 backend)
+pymupdf
+ebooklib
+beautifulsoup4
+lxml
 
 
 # ------------------------------------------------------------
 # ⚙️ Configuration & Environment
 # ------------------------------------------------------------
-python-dotenv>=1.0.1                 # .env file loading
-pyyaml>=6.0.1                        # YAML config parsing (settings.yaml)
+python-dotenv
+pyyaml
 
 
 # ------------------------------------------------------------
-# 🌐 HTTP & API Utilities
+# 🌐 HTTP & Utilities
 # ------------------------------------------------------------
-requests>=2.32.0                     # HTTP client (provider API calls)
-httpx>=0.27.0                        # Async HTTP client
-tenacity>=8.3.0                      # Retry logic with exponential back-off
-aiohttp>=3.9.0                       # Async HTTP (parallel agent dispatch)
-
-
-# ------------------------------------------------------------
-# 🧰 Data & Utilities
-# ------------------------------------------------------------
-pydantic>=2.7.0                      # Data validation & settings models
-tqdm>=4.66.0                         # Progress bars for long operations
-rich>=13.7.0                         # Pretty CLI output & logging
-click>=8.1.7                         # CLI argument parsing (main.py)
+requests
+httpx
+aiohttp
+tqdm
+rich
+click
 
 
 # ------------------------------------------------------------
 # 🧪 Testing
 # ------------------------------------------------------------
-pytest>=8.2.0                        # Test runner
-pytest-cov>=5.0.0                    # Coverage reporting
-pytest-mock>=3.14.0                  # Mock utilities
-pytest-asyncio>=0.23.0               # Async test support
+pytest
+pytest-cov
+pytest-mock
+pytest-asyncio
