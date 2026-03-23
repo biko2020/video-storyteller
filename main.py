@@ -264,7 +264,7 @@ def _ensure_directories() -> None:
 @click.option(
     "--scenes", "-n",
     type=click.IntRange(min=1, max=20),
-    default=int(os.getenv("MAX_SCENES", 10)),
+    default=int(os.getenv("MAX_SCENES", 5)),
     show_default=True,
     help="Number of scenes to generate (1–20).",
 )
@@ -334,10 +334,10 @@ def main(
         raise click.BadParameter(str(exc), param_hint="'--lang'")
 
     # ── Validate API key ───────────────────────────────────
-    if not os.getenv("OPENROUTER_API_KEY"):
+    if not os.getenv("GEMINI_API_KEY"):
         raise click.ClickException(
-            "OPENROUTER_API_KEY is not set. Add it to your .env file:\n"
-            "  OPENROUTER_API_KEY=sk-or-v1-your-key-here"
+            "GEMINI_API_KEY is not set. Add it to your .env file or export it:\n"
+            "  export GEMINI_API_KEY='your_key_here'"
         )
 
     # ── Load source text ───────────────────────────────────

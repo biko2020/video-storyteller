@@ -1,17 +1,15 @@
 """
 core/gemini_client.py
 ─────────────────────────────────────────────────────────────
-Centralized wrapper for all LLM interactions via OpenRouter.
-
-OpenRouter provides an OpenAI-compatible API that routes to
-hundreds of models — including Gemini, Claude, GPT-4, etc.
-This replaces the google-genai SDK entirely.
+Centralized wrapper for all Google Gemini API interactions.
+Uses the current `google-genai` SDK.
 
 Provides:
   - Text generation          (generate)
   - Structured JSON output   (generate_json)
   - Chat / multi-turn        (GeminiChat)
-  - Token counting           (count_tokens — estimated)
+  - File / vision input      (generate_with_file)
+  - Token counting           (count_tokens)
   - Retry logic              (exponential back-off)
   - Model selection          (Pro vs Flash)
 ─────────────────────────────────────────────────────────────
@@ -28,7 +26,10 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
-import requests
+from google import genai
+from google.genai import types
+from google.genai.errors import ClientError
+from google.api_core.exceptions import GoogleAPICallError
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -40,19 +41,15 @@ logger = logging.getLogger(__name__)
 # Constants
 # ─────────────────────────────────────────────
 
-OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MAX_RETRIES = int(os.getenv("MAX_RETRIES", 3))
 DEFAULT_RETRY_DELAY = float(os.getenv("RETRY_DELAY_SECONDS", 5))
 
 
 class GeminiModel(str, Enum):
-    """
-    Available model identifiers on OpenRouter.
-    Full list: https://openrouter.ai/models
-    """
-    PRO   = "google/gemini-2.0-flash-001"   # Confirmed working on OpenRouter
-    FLASH = "google/gemini-2.0-flash-001"
-    FREE  = "meta-llama/llama-3.3-70b-instruct:free"  # Free fallback
+    """Available Gemini model variants."""
+    PRO   = "gemini-2.0-flash"   # Confirmed working via Gemini API
+    FLASH = "gemini-2.0-flash"   # Same model for both tasks
+
 
 # ─────────────────────────────────────────────
 # Client
@@ -60,7 +57,7 @@ class GeminiModel(str, Enum):
 
 class GeminiClient:
     """
-    LLM wrapper backed by OpenRouter (OpenAI-compatible API).
+    Wrapper around the Google Gemini SDK (google-genai).
 
     Usage
     -----
@@ -80,28 +77,25 @@ class GeminiClient:
         max_retries: int         = DEFAULT_MAX_RETRIES,
         retry_delay: float       = DEFAULT_RETRY_DELAY,
     ) -> None:
-        resolved_key = api_key or os.getenv("OPENROUTER_API_KEY")
+        resolved_key = api_key or os.getenv("GEMINI_API_KEY")
         if not resolved_key:
             raise EnvironmentError(
-                "OpenRouter API key not found. "
-                "Set OPENROUTER_API_KEY in your .env file."
+                "Gemini API key not found. "
+                "Set GEMINI_API_KEY in your .env file."
             )
 
-        self._api_key    = resolved_key
-        self.model_name  = model.value if isinstance(model, GeminiModel) else model
-        self.temperature = temperature
-        self.max_tokens  = max_tokens
-        self.max_retries = max_retries
-        self.retry_delay = retry_delay
+        self._sdk            = genai.Client(api_key=resolved_key)
+        self.model_name      = model.value if isinstance(model, GeminiModel) else model
+        self.temperature     = temperature
+        self.max_tokens      = max_tokens
+        self.max_retries     = max_retries
+        self.retry_delay     = retry_delay
+        self._generate_config = types.GenerateContentConfig(
+            temperature=self.temperature,
+            max_output_tokens=self.max_tokens,
+        )
 
-        self._headers = {
-            "Authorization":  f"Bearer {self._api_key}",
-            "Content-Type":   "application/json",
-            "HTTP-Referer":   "https://github.com/biko2020/video-storyteller",
-            "X-Title":        "Video Storyteller",
-        }
-
-        logger.info("GeminiClient (OpenRouter) initialised — model: %s", self.model_name)
+        logger.info("GeminiClient initialised — model: %s", self.model_name)
 
     # ─────────────────────────────────────────
     # Public API
@@ -115,12 +109,9 @@ class GeminiClient:
         max_tokens:    int   | None = None,
     ) -> str:
         """Generate a plain-text response for a given prompt."""
-        messages = self._build_messages(prompt, system_prompt)
-        response = self._call_with_retry(
-            messages    = messages,
-            temperature = temperature if temperature is not None else self.temperature,
-            max_tokens  = max_tokens  if max_tokens  is not None else self.max_tokens,
-        )
+        contents = self._build_contents(prompt, system_prompt)
+        config   = self._build_config(temperature, max_tokens)
+        response = self._call_with_retry(contents, config)
         return self._extract_text(response)
 
     def generate_json(
@@ -155,7 +146,7 @@ class GeminiClient:
             return json.loads(clean)
         except json.JSONDecodeError as exc:
             logger.error("JSON parse failed.\nRaw response:\n%s", raw)
-            raise ValueError(f"Model did not return valid JSON: {exc}") from exc
+            raise ValueError(f"Gemini did not return valid JSON: {exc}") from exc
 
     def generate_with_file(
         self,
@@ -165,23 +156,30 @@ class GeminiClient:
         temperature: float | None = None,
         max_tokens:  int   | None = None,
     ) -> str:
-        """
-        Generate a response using a local text file as context.
-        Inlines the file content directly into the prompt.
-        """
-        file_path = Path(file_path)
+        """Generate a response using a local file as additional context."""
+        file_path     = Path(file_path)
         if not file_path.exists():
             raise FileNotFoundError(f"File not found: {file_path}")
-        content    = file_path.read_text(encoding="utf-8")
-        full_prompt = f"{prompt}\n\nFile content:\n{content}"
-        return self.generate(full_prompt, temperature=temperature, max_tokens=max_tokens)
+
+        resolved_mime = mime_type or self._infer_mime_type(file_path)
+        logger.debug("Uploading file: %s (%s)", file_path.name, resolved_mime)
+
+        uploaded = self._sdk.files.upload(
+            path=str(file_path),
+            config=types.UploadFileConfig(mime_type=resolved_mime),
+        )
+        config   = self._build_config(temperature, max_tokens)
+        contents = [uploaded, prompt]
+        response = self._call_with_retry(contents, config)
+        return self._extract_text(response)
 
     def count_tokens(self, prompt: str) -> int:
-        """
-        Estimate token count (4 chars per token approximation).
-        No API call required.
-        """
-        return len(prompt) // 4
+        """Return the token count for a given prompt string."""
+        response = self._sdk.models.count_tokens(
+            model=self.model_name,
+            contents=prompt,
+        )
+        return response.total_tokens
 
     def start_chat(
         self,
@@ -196,7 +194,7 @@ class GeminiClient:
         )
 
     def switch_model(self, model: GeminiModel) -> None:
-        """Hot-swap the model without creating a new client."""
+        """Hot-swap the underlying Gemini model."""
         self.model_name = model.value if isinstance(model, GeminiModel) else model
         logger.info("GeminiClient switched to model: %s", self.model_name)
 
@@ -206,89 +204,84 @@ class GeminiClient:
 
     def _call_with_retry(
         self,
-        messages:    list[dict],
-        temperature: float,
-        max_tokens:  int,
-    ) -> dict:
-        """POST to OpenRouter with exponential back-off retry logic."""
-        payload = {
-            "model":       self.model_name,
-            "messages":    messages,
-            "temperature": temperature,
-            "max_tokens":  max_tokens,
-        }
+        contents: Any,
+        config:   types.GenerateContentConfig,
+    ) -> types.GenerateContentResponse:
+        """Execute a generation call with exponential back-off retry logic."""
         last_exc: Exception | None = None
 
         for attempt in range(1, self.max_retries + 1):
             try:
-                logger.debug("OpenRouter request — model: %s attempt: %d/%d",
-                             self.model_name, attempt, self.max_retries)
-
-                response = requests.post(
-                    OPENROUTER_BASE_URL,
-                    headers=self._headers,
-                    json=payload,
-                    timeout=120,
+                logger.debug("Gemini request — attempt %d/%d", attempt, self.max_retries)
+                return self._sdk.models.generate_content(
+                    model=self.model_name,
+                    contents=contents,
+                    config=config,
                 )
 
-                if response.status_code == 429:
-                    wait = self._extract_retry_delay(response) or self.retry_delay * (2 ** (attempt - 1))
+            except ClientError as exc:
+                status = getattr(exc, "status_code", 0)
+                logger.error("Gemini ClientError status=%s attempt=%d: %s", status, attempt, exc)
+                if status == 429:
+                    wait = self._extract_retry_delay(exc) or self.retry_delay * (2 ** (attempt - 1))
                     logger.warning("Rate limited (429). Waiting %.1fs before retry…", wait)
                     time.sleep(wait)
-                    last_exc = Exception(f"429 rate limited: {response.text}")
-                    continue
-
-                if response.status_code in (500, 502, 503, 504):
+                    last_exc = exc
+                elif status in (503, 502, 500):
                     wait = self.retry_delay * (2 ** (attempt - 1))
-                    logger.warning("Server error %d. Retrying in %.1fs…",
-                                   response.status_code, wait)
+                    logger.warning("Server error (%s). Retrying in %.1fs…", status, wait)
                     time.sleep(wait)
-                    last_exc = Exception(f"HTTP {response.status_code}: {response.text}")
-                    continue
+                    last_exc = exc
+                else:
+                    last_exc = exc
+                    break
 
-                if not response.ok:
-                    logger.error(
-                        "OpenRouter HTTP %d — %s",
-                        response.status_code, response.text
-                    )
-                response.raise_for_status()
-                return response.json()
-
-            except requests.Timeout as exc:
-                wait = self.retry_delay * (2 ** (attempt - 1))
-                logger.warning("Request timed out. Retrying in %.1fs…", wait)
-                time.sleep(wait)
-                last_exc = exc
-
-            except requests.RequestException as exc:
-                logger.error("Request error on attempt %d: %s", attempt, exc)
+            except GoogleAPICallError as exc:
+                logger.error("Gemini API error on attempt %d: %s", attempt, exc)
                 last_exc = exc
                 break
 
+            except Exception as exc:
+                logger.error(
+                    "Unexpected error type %s on attempt %d: %s",
+                    type(exc).__name__, attempt, exc
+                )
+                last_exc = exc
+                break
+
+
         raise RuntimeError(
-            f"OpenRouter call failed after {self.max_retries} attempts."
+            f"Gemini call failed after {self.max_retries} attempts."
         ) from last_exc
 
     @staticmethod
-    def _build_messages(prompt: str, system_prompt: str | None) -> list[dict]:
-        """Build the OpenAI-format messages list."""
-        messages = []
+    def _build_contents(prompt: str, system_prompt: str | None) -> str:
+        """Prepend system prompt to user prompt if provided."""
         if system_prompt:
-            messages.append({"role": "system", "content": system_prompt.strip()})
-        messages.append({"role": "user", "content": prompt.strip()})
-        return messages
+            return f"{system_prompt.strip()}\n\n{prompt.strip()}"
+        return prompt.strip()
+
+    def _build_config(
+        self,
+        temperature: float | None,
+        max_tokens:  int   | None,
+    ) -> types.GenerateContentConfig:
+        """Return a config, optionally overriding client-level defaults."""
+        if temperature is None and max_tokens is None:
+            return self._generate_config
+        return types.GenerateContentConfig(
+            temperature=temperature if temperature is not None else self.temperature,
+            max_output_tokens=max_tokens if max_tokens is not None else self.max_tokens,
+        )
 
     @staticmethod
-    def _extract_text(response: dict) -> str:
-        """Extract text content from an OpenAI-format response dict."""
+    def _extract_text(response: types.GenerateContentResponse) -> str:
+        """Safely extract text from a Gemini response object."""
         try:
-            text = response["choices"][0]["message"]["content"]
-            if text is None:
-                raise ValueError("Model returned null content.")
-            return text.strip()
-        except (KeyError, IndexError) as exc:
-            logger.error("Unexpected response structure: %s", response)
-            raise RuntimeError(f"Could not extract text from response: {exc}") from exc
+            return response.text.strip()
+        except (AttributeError, ValueError) as exc:
+            logger.error("Could not extract text from Gemini response: %s", exc)
+            raise RuntimeError("Gemini returned an empty or blocked response.") from exc
 
     @staticmethod
     def _strip_markdown_fences(text: str) -> str:
@@ -302,22 +295,33 @@ class GeminiClient:
         return text
 
     @staticmethod
-    def _extract_retry_delay(response: requests.Response) -> float | None:
-        """Parse Retry-After header or body delay from a 429 response."""
-        retry_after = response.headers.get("Retry-After")
-        if retry_after:
-            try:
-                return float(retry_after) + 2
-            except ValueError:
-                pass
+    def _extract_retry_delay(exc: Exception) -> float | None:
+        """Parse retryDelay seconds from a 429 error message."""
         try:
-            body  = response.json()
-            match = re.search(r"retry.*?(\d+(?:\.\d+)?)\s*s", str(body), re.IGNORECASE)
+            match = re.search(r"retryDelay.*?(\d+(?:\.\d+)?)s", str(exc))
             if match:
                 return float(match.group(1)) + 2
         except Exception:
             pass
         return None
+
+    @staticmethod
+    def _infer_mime_type(path: Path) -> str:
+        """Infer MIME type from file extension."""
+        mime_map = {
+            ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+            ".png": "image/png",  ".webp": "image/webp",
+            ".gif": "image/gif",  ".pdf":  "application/pdf",
+            ".mp3": "audio/mpeg", ".wav":  "audio/wav",
+            ".mp4": "video/mp4",  ".txt":  "text/plain",
+        }
+        mime = mime_map.get(path.suffix.lower())
+        if not mime:
+            raise ValueError(
+                f"Cannot infer MIME type for '{path.suffix}'. "
+                "Pass mime_type explicitly."
+            )
+        return mime
 
 
 # ─────────────────────────────────────────────
@@ -325,16 +329,7 @@ class GeminiClient:
 # ─────────────────────────────────────────────
 
 class GeminiChat:
-    """
-    Stateful multi-turn conversation session backed by GeminiClient.
-
-    Usage
-    -----
-    >>> chat = client.start_chat(system_prompt="You are a film director.")
-    >>> print(chat.send("Give me a dramatic scene idea."))
-    >>> print(chat.send("Make it shorter."))
-    >>> chat.clear()
-    """
+    """Stateful multi-turn conversation session."""
 
     def __init__(
         self,
@@ -348,21 +343,19 @@ class GeminiChat:
 
     def send(self, message: str) -> str:
         """Send a message and return the model's reply."""
-        messages = []
-        if self._system_prompt:
-            messages.append({"role": "system", "content": self._system_prompt})
-        messages.extend(self._history)
-        messages.append({"role": "user", "content": message})
+        contents = list(self._history)
+        if self._system_prompt and not contents:
+            contents.append({"role": "user",  "parts": [self._system_prompt]})
+            contents.append({"role": "model", "parts": ["Understood."]})
+        contents.append({"role": "user", "parts": [message]})
 
         response = self._client._call_with_retry(
-            messages    = messages,
-            temperature = self._client.temperature,
-            max_tokens  = self._client.max_tokens,
+            contents, self._client._generate_config
         )
         reply = self._client._extract_text(response)
 
-        self._history.append({"role": "user",      "content": message})
-        self._history.append({"role": "assistant",  "content": reply})
+        self._history.append({"role": "user",  "parts": [message]})
+        self._history.append({"role": "model", "parts": [reply]})
         return reply
 
     def clear(self) -> None:

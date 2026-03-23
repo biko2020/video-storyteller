@@ -56,8 +56,8 @@ class Orchestrator:
 
         def _r(v: Any, fallback: str) -> str:
             return v if isinstance(v, str) and not v.startswith("${") else fallback
-
-        self._client       = client or get_client(model=GeminiModel.PRO)        
+   
+        self._client       = client or get_client(model=GeminiModel.PRO, max_tokens=4096)
         self.max_scenes    = int(_r(os.getenv("MAX_SCENES"), str(cfg.get("max_scenes", 10))))
         self.min_scenes    = int(cfg.get("min_scenes", 3))
         self.parallel      = bool(pipe_cfg.get("parallel_agents", True))
@@ -181,23 +181,18 @@ class Orchestrator:
             f"Storybook generation failed after {self.max_retries} attempts."
         ) from last_exc
 
-    def _build_storybook_prompt(self, summary: str, num_scenes: int) -> str:
-        return f"""You are a film director and screenwriter.
-        Break the following story summary into exactly {num_scenes} cinematic scenes.
+    def _build_storybook_prompt(self, summary: str, num_scenes: int) -> str: 
+        return f"""You are a film director. Break this story into exactly {num_scenes} scenes.
 
-        For each scene, provide:
-        - scene_id        (integer, starting at 1)
-        - title           (short, evocative string)
-        - narration       (voiceover text, 2-3 sentences)
-        - image_prompt    (detailed visual description for image generation)
-        - mood            (one of: dramatic, serene, tense, joyful, melancholic, mysterious)
-        - duration_seconds (integer, typically 5)
+Return ONLY a JSON array. Start with [ and end with ]. No markdown, no explanation.
 
-        CRITICAL: Your entire response must be a single valid JSON array.
-        Start your response with [ and end with ].
-        No markdown code fences. No explanation text. No preamble. JSON only.
+Each scene must have exactly these keys:
+{{"scene_id": 1, "title": "Short title", "narration": "1-2 sentences max.", "image_prompt": "Brief visual description.", "mood": "dramatic", "duration_seconds": 5}}
 
-Story Summary:
+Valid moods: dramatic, serene, tense, joyful, melancholic, mysterious.
+Keep narration and image_prompt SHORT — max 20 words each.
+
+Story:
 {summary}"""
 
     # ── Scene validation ──────────────────────────────────────
